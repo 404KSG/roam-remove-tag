@@ -24,6 +24,21 @@ test("all mode preserves URL fragments and inline code", () => {
   );
 });
 
+test("all mode preserves inline code delimited by any backtick run", () => {
+  const result = cleanBlockText({
+    mode: "all",
+    text: "Keep ``#include`` and remove #tag.",
+  });
+
+  assert.equal(result, "Keep ``#include`` and remove.");
+});
+
+test("all mode conservatively preserves an unclosed code span", () => {
+  const text = "Keep `#include and #tag.";
+
+  assert.equal(cleanBlockText({ mode: "all", text }), text);
+});
+
 test("page mode removes only tags matching the target page", () => {
   const result = cleanBlockText({
     mode: "page",
@@ -32,6 +47,16 @@ test("page mode removes only tags matching the target page", () => {
   });
 
   assert.equal(result, "Keep #[[Other]]; remove and.");
+});
+
+test("page mode matches Roam page titles case-sensitively", () => {
+  const result = cleanBlockText({
+    mode: "page",
+    pageTitle: "Apple",
+    text: "Keep #[[apple]] and remove #[[Apple]].",
+  });
+
+  assert.equal(result, "Keep #[[apple]] and remove.");
 });
 
 test("all mode supports Unicode tags without treating an embedded hash as a tag", () => {

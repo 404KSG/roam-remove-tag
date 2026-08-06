@@ -1,28 +1,18 @@
-import { createRoamRemoveTagPlugin } from "./plugin.js";
-import { createRoamNotifier } from "./roam-notifier.js";
+import { startRoamRemoveTagRuntime } from "./runtime.js";
 
-let plugin = null;
-let notifier = null;
+let runtime = null;
 
 export default {
   onload: async () => {
-    await plugin?.onunload?.();
-    notifier?.dispose?.();
-
-    const api = window.roamAlphaAPI;
-    if (!api?.pull || !api?.updateBlock || !api?.ui) {
-      throw new Error("[Roam Remove Tag] Roam Alpha API is unavailable.");
-    }
-
-    notifier = createRoamNotifier();
-    plugin = createRoamRemoveTagPlugin({ api, notify: notifier });
-    await plugin.onload();
+    await runtime?.stop?.();
+    runtime = await startRoamRemoveTagRuntime({
+      globalRef: window,
+      source: "depot",
+    });
   },
 
   onunload: async () => {
-    await plugin?.onunload?.();
-    notifier?.dispose?.();
-    plugin = null;
-    notifier = null;
+    await runtime?.stop?.();
+    runtime = null;
   },
 };

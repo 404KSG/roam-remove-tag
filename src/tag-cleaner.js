@@ -20,16 +20,60 @@ const finalizeRemovals = (text) =>
 const escapeRegExp = (value) =>
   value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
+const getBacktickRunLength = (text, offset) => {
+  let end = offset;
+  while (text[end] === "`") end += 1;
+  return end - offset;
+};
+
+const findCodeSpanEnd = (text, offset, openingLength) => {
+  let cursor = offset + openingLength;
+  while (cursor < text.length) {
+    const nextBacktick = text.indexOf("`", cursor);
+    if (nextBacktick === -1) return text.length;
+
+    const closingLength = getBacktickRunLength(text, nextBacktick);
+    const closesSpan =
+      closingLength === openingLength ||
+      (openingLength >= 3 && closingLength >= openingLength);
+    if (closesSpan) return nextBacktick + closingLength;
+    cursor = nextBacktick + closingLength;
+  }
+  return text.length;
+};
+
 const protectSegments = (text) => {
   const segments = [];
-  const protectedText = text.replace(
-    /```[\s\S]*?```|`[^`\n]*`|(?:https?:\/\/|www\.)[^\s<>()]+/giu,
-    (segment) => {
-      const token = `\uE000${segments.length}\uE001`;
-      segments.push(segment);
-      return token;
+  let protectedText = "";
+  let cursor = 0;
+
+  const protect = (segment) => {
+    const token = `\uE000${segments.length}\uE001`;
+    segments.push(segment);
+    protectedText += token;
+  };
+
+  while (cursor < text.length) {
+    if (text[cursor] === "`") {
+      const openingLength = getBacktickRunLength(text, cursor);
+      const end = findCodeSpanEnd(text, cursor, openingLength);
+      protect(text.slice(cursor, end));
+      cursor = end;
+      continue;
     }
-  );
+
+    const url = text
+      .slice(cursor)
+      .match(/^(?:https?:\/\/|www\.)[^\s<>()]+/iu)?.[0];
+    if (url) {
+      protect(url);
+      cursor += url.length;
+      continue;
+    }
+
+    protectedText += text[cursor];
+    cursor += 1;
+  }
 
   return {
     protectedText,
@@ -56,7 +100,7 @@ export const cleanBlockText = ({ mode, text, pageTitle = "" }) => {
   if (mode === "page") {
     const escapedTitle = escapeRegExp(normalizedPageTitle);
     let cleaned = protectedText.replace(
-      new RegExp(`#\\[\\[${escapedTitle}\\]\\](::\\s*)?`, "giu"),
+      new RegExp(`#\\[\\[${escapedTitle}\\]\\](::\\s*)?`, "gu"),
       REMOVED_TOKEN
     );
 
@@ -64,7 +108,7 @@ export const cleanBlockText = ({ mode, text, pageTitle = "" }) => {
       cleaned = cleaned.replace(
         new RegExp(
           `(^|[^\\p{L}\\p{N}_/#])#${escapedTitle}(?=$|[\\s)\\]}>,.;!?，。！？:：])`,
-          "giu"
+          "gu"
         ),
         `$1${REMOVED_TOKEN}`
       );

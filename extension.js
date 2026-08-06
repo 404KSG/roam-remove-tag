@@ -15,16 +15,49 @@ var finalizeRemovals = (text) => text.replace(
   }
 );
 var escapeRegExp = (value) => value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+var getBacktickRunLength = (text, offset) => {
+  let end = offset;
+  while (text[end] === "`") end += 1;
+  return end - offset;
+};
+var findCodeSpanEnd = (text, offset, openingLength) => {
+  let cursor = offset + openingLength;
+  while (cursor < text.length) {
+    const nextBacktick = text.indexOf("`", cursor);
+    if (nextBacktick === -1) return text.length;
+    const closingLength = getBacktickRunLength(text, nextBacktick);
+    const closesSpan = closingLength === openingLength || openingLength >= 3 && closingLength >= openingLength;
+    if (closesSpan) return nextBacktick + closingLength;
+    cursor = nextBacktick + closingLength;
+  }
+  return text.length;
+};
 var protectSegments = (text) => {
   const segments = [];
-  const protectedText = text.replace(
-    /```[\s\S]*?```|`[^`\n]*`|(?:https?:\/\/|www\.)[^\s<>()]+/giu,
-    (segment) => {
-      const token = `\uE000${segments.length}\uE001`;
-      segments.push(segment);
-      return token;
+  let protectedText = "";
+  let cursor = 0;
+  const protect = (segment) => {
+    const token = `\uE000${segments.length}\uE001`;
+    segments.push(segment);
+    protectedText += token;
+  };
+  while (cursor < text.length) {
+    if (text[cursor] === "`") {
+      const openingLength = getBacktickRunLength(text, cursor);
+      const end = findCodeSpanEnd(text, cursor, openingLength);
+      protect(text.slice(cursor, end));
+      cursor = end;
+      continue;
     }
-  );
+    const url = text.slice(cursor).match(/^(?:https?:\/\/|www\.)[^\s<>()]+/iu)?.[0];
+    if (url) {
+      protect(url);
+      cursor += url.length;
+      continue;
+    }
+    protectedText += text[cursor];
+    cursor += 1;
+  }
   return {
     protectedText,
     restore: (value) => value.replace(/\uE000(\d+)\uE001/gu, (_, index) => segments[Number(index)])
@@ -45,14 +78,14 @@ var cleanBlockText = ({ mode, text, pageTitle = "" }) => {
   if (mode === "page") {
     const escapedTitle = escapeRegExp(normalizedPageTitle);
     let cleaned = protectedText.replace(
-      new RegExp(`#\\[\\[${escapedTitle}\\]\\](::\\s*)?`, "giu"),
+      new RegExp(`#\\[\\[${escapedTitle}\\]\\](::\\s*)?`, "gu"),
       REMOVED_TOKEN
     );
     if (!/\s/u.test(normalizedPageTitle)) {
       cleaned = cleaned.replace(
         new RegExp(
           `(^|[^\\p{L}\\p{N}_/#])#${escapedTitle}(?=$|[\\s)\\]}>,.;!?\uFF0C\u3002\uFF01\uFF1F:\uFF1A])`,
-          "giu"
+          "gu"
         ),
         `$1${REMOVED_TOKEN}`
       );
@@ -72,7 +105,7 @@ var cleanBlockText = ({ mode, text, pageTitle = "" }) => {
 // src/plugin.js
 var BLOCK_PULL_PATTERN = "[:block/string {:block/page [:node/title]}]";
 var COMMANDS = [
-  { label: "Remove Current Page Tag", mode: "page" },
+  { label: "Remove Block's Page Tag", mode: "page" },
   { label: "Remove All Tags & Aliases", mode: "all" }
 ];
 var normalizeUid = (value) => {
@@ -174,14 +207,19 @@ var createRoamRemoveTagPlugin = ({ api, notify = () => {
       const menus = [api.ui.blockContextMenu, api.ui.msContextMenu].filter(
         (menu) => menu?.addCommand
       );
-      for (const menu of menus) {
-        for (const { label, mode } of COMMANDS) {
-          const commandId = menu.addCommand({
-            label,
-            callback: (context) => runCommand(context, mode)
-          });
-          registrations.push({ commandId, label, menu });
+      try {
+        for (const menu of menus) {
+          for (const { label, mode } of COMMANDS) {
+            const commandId = menu.addCommand({
+              label,
+              callback: (context) => runCommand(context, mode)
+            });
+            registrations.push({ commandId, label, menu });
+          }
         }
+      } catch (error) {
+        unregisterCommands();
+        throw error;
       }
     },
     onunload: async () => unregisterCommands()
@@ -189,12 +227,18 @@ var createRoamRemoveTagPlugin = ({ api, notify = () => {
 };
 
 // src/roam-notifier.js
-var TOAST_ID = "roam-remove-tag-toast";
+var TOAST_CONTAINER_ID = "roam-remove-tag-toast-container";
 var getMessage = ({ failed, selected, updated }) => {
   if (!selected) return "No blocks selected";
   if (failed) return `Updated ${updated} block(s) \xB7 ${failed} failed`;
   if (!updated) return "No matching tags found";
   return `Removed tags from ${updated} block(s)`;
+};
+var getIntentClass = ({ failed, updated }) => {
+  if (failed && updated) return "bp3-intent-warning";
+  if (failed) return "bp3-intent-danger";
+  if (updated) return "bp3-intent-success";
+  return "";
 };
 var createRoamNotifier = ({
   documentRef = globalThis.document,
@@ -205,58 +249,132 @@ var createRoamNotifier = ({
   const dispose = () => {
     if (hideTimer) clearTimeoutRef(hideTimer);
     hideTimer = null;
-    documentRef?.getElementById?.(TOAST_ID)?.remove();
+    documentRef?.getElementById?.(TOAST_CONTAINER_ID)?.remove();
   };
   const notify = (result) => {
     console.info("[Roam Remove Tag]", result);
     if (!documentRef?.body) return;
     dispose();
+    const container = documentRef.createElement("div");
+    container.id = TOAST_CONTAINER_ID;
+    container.className = "bp3-toast-container bp3-toast-container-bottom bp3-toast-container-right";
+    container.setAttribute("aria-live", "polite");
+    const intentClass = getIntentClass(result);
     const toast = documentRef.createElement("div");
-    toast.id = TOAST_ID;
+    toast.className = `bp3-toast${intentClass ? ` ${intentClass}` : ""}`;
     toast.setAttribute("role", "status");
-    toast.textContent = getMessage(result);
-    Object.assign(toast.style, {
-      background: "#394b59",
-      borderRadius: "3px",
-      bottom: "24px",
-      boxShadow: "0 2px 8px rgba(16, 22, 26, 0.24)",
-      color: "#f5f8fa",
-      fontFamily: "var(--roam-font-family, -apple-system, BlinkMacSystemFont, sans-serif)",
-      fontSize: "13px",
-      fontWeight: "500",
-      lineHeight: "18px",
-      padding: "8px 12px",
-      position: "fixed",
-      right: "24px",
-      zIndex: "10000"
-    });
-    documentRef.body.appendChild(toast);
+    const message = documentRef.createElement("span");
+    message.className = "bp3-toast-message";
+    message.textContent = getMessage(result);
+    toast.appendChild(message);
+    container.appendChild(toast);
+    documentRef.body.appendChild(container);
     hideTimer = setTimeoutRef(dispose, 2400);
   };
   notify.dispose = dispose;
   return notify;
 };
 
+// src/runtime.js
+var RUNTIME_KEY = "__roamRemoveTagRuntime__";
+var LEGACY_INSTANCE_KEY = "__roamRemoveTagPlugin__";
+var QUEUE_KEY = "__roamRemoveTagRuntimeQueue__";
+var API_TIMEOUT_MS = 15e3;
+var API_POLL_MS = 250;
+var isApiReady = (api) => Boolean(
+  api?.pull && api?.updateBlock && api?.ui?.blockContextMenu?.addCommand && api?.ui?.msContextMenu?.addCommand
+);
+var defaultSleep = (milliseconds) => new Promise((resolve) => globalThis.setTimeout(resolve, milliseconds));
+var waitForRoamApi = async ({
+  globalRef,
+  pollMs = API_POLL_MS,
+  sleep = defaultSleep,
+  timeoutMs = API_TIMEOUT_MS
+}) => {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() <= deadline) {
+    if (isApiReady(globalRef?.roamAlphaAPI)) return globalRef.roamAlphaAPI;
+    await sleep(pollMs);
+  }
+  throw new Error("Roam Alpha API did not become ready within 15 seconds.");
+};
+var runExclusive = (globalRef, operation) => {
+  const previous = globalRef[QUEUE_KEY] || Promise.resolve();
+  const current = previous.catch(() => {
+  }).then(operation);
+  const gate = current.then(
+    () => {
+    },
+    () => {
+    }
+  );
+  globalRef[QUEUE_KEY] = gate;
+  gate.finally(() => {
+    if (globalRef[QUEUE_KEY] === gate) delete globalRef[QUEUE_KEY];
+  });
+  return current;
+};
+var stopLegacyInstance = async (globalRef) => {
+  const legacy = globalRef[LEGACY_INSTANCE_KEY];
+  if (!legacy) return;
+  await legacy.onunload?.();
+  if (globalRef[LEGACY_INSTANCE_KEY] === legacy) {
+    delete globalRef[LEGACY_INSTANCE_KEY];
+  }
+};
+var startRoamRemoveTagRuntime = ({ globalRef, source }) => {
+  if (!globalRef) throw new TypeError("A browser global is required.");
+  if (source !== "depot" && source !== "roamjs") {
+    throw new TypeError(`Unsupported runtime source: ${source}`);
+  }
+  return runExclusive(globalRef, async () => {
+    const current = globalRef[RUNTIME_KEY];
+    if (source === "roamjs" && current?.source === "depot") {
+      return { source, status: "skipped", stop: async () => {
+      } };
+    }
+    const api = await waitForRoamApi({ globalRef });
+    await stopLegacyInstance(globalRef);
+    await current?._shutdown?.();
+    const notifier = createRoamNotifier({ documentRef: globalRef.document });
+    const plugin = createRoamRemoveTagPlugin({ api, notify: notifier });
+    let stopped = false;
+    const owner = {
+      source,
+      status: "running",
+      _shutdown: async () => {
+        if (stopped) return;
+        stopped = true;
+        await plugin.onunload();
+        notifier.dispose();
+        if (globalRef[RUNTIME_KEY] === owner) delete globalRef[RUNTIME_KEY];
+      },
+      stop: () => runExclusive(globalRef, () => owner._shutdown())
+    };
+    try {
+      await plugin.onload();
+      globalRef[RUNTIME_KEY] = owner;
+      return owner;
+    } catch (error) {
+      await owner._shutdown();
+      throw error;
+    }
+  });
+};
+
 // src/extension-entry.js
-var plugin = null;
-var notifier = null;
+var runtime = null;
 var extension_entry_default = {
   onload: async () => {
-    await plugin?.onunload?.();
-    notifier?.dispose?.();
-    const api = window.roamAlphaAPI;
-    if (!api?.pull || !api?.updateBlock || !api?.ui) {
-      throw new Error("[Roam Remove Tag] Roam Alpha API is unavailable.");
-    }
-    notifier = createRoamNotifier();
-    plugin = createRoamRemoveTagPlugin({ api, notify: notifier });
-    await plugin.onload();
+    await runtime?.stop?.();
+    runtime = await startRoamRemoveTagRuntime({
+      globalRef: window,
+      source: "depot"
+    });
   },
   onunload: async () => {
-    await plugin?.onunload?.();
-    notifier?.dispose?.();
-    plugin = null;
-    notifier = null;
+    await runtime?.stop?.();
+    runtime = null;
   }
 };
 export {

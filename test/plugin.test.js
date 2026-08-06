@@ -33,7 +33,7 @@ const createRoamHarness = ({ blocks }) => {
   };
 };
 
-test("single-block page command removes only the block's page tag", async () => {
+test("single-block page command removes only its source page tag", async () => {
   const harness = createRoamHarness({
     blocks: {
       abc123XYZ: {
@@ -46,7 +46,7 @@ test("single-block page command removes only the block's page tag", async () => 
 
   await plugin.onload();
   const command = harness.blockCommands.find(
-    ({ label }) => label === "Remove Current Page Tag"
+    ({ label }) => label === "Remove Block's Page Tag"
   );
   await command.callback({ "block-uid": "abc123XYZ" });
 
@@ -74,11 +74,11 @@ test("both commands work from multi-select across supported UID shapes", async (
   await plugin.onload();
   assert.deepEqual(
     harness.blockCommands.map(({ label }) => label),
-    ["Remove Current Page Tag", "Remove All Tags & Aliases"]
+    ["Remove Block's Page Tag", "Remove All Tags & Aliases"]
   );
   assert.deepEqual(
     harness.multiSelectCommands.map(({ label }) => label),
-    ["Remove Current Page Tag", "Remove All Tags & Aliases"]
+    ["Remove Block's Page Tag", "Remove All Tags & Aliases"]
   );
 
   const command = harness.multiSelectCommands.find(
@@ -109,6 +109,34 @@ test("unload removes every registered command", async () => {
   ]);
 });
 
+test("load rolls back commands when registration fails partway", async () => {
+  const removedCommands = [];
+  let registrations = 0;
+  const api = {
+    pull: () => null,
+    updateBlock: async () => {},
+    ui: {
+      blockContextMenu: {
+        addCommand: () => {
+          registrations += 1;
+          if (registrations === 2) throw new Error("registration failed");
+          return "block-1";
+        },
+        removeCommand: (commandId) => removedCommands.push(commandId),
+      },
+      msContextMenu: {
+        addCommand: () => "multi-unused",
+        removeCommand: (commandId) => removedCommands.push(commandId),
+      },
+    },
+  };
+  const plugin = createRoamRemoveTagPlugin({ api });
+
+  await assert.rejects(plugin.onload(), /registration failed/);
+
+  assert.deepEqual(removedCommands, ["block-1"]);
+});
+
 test("block reads accept legacy colon-prefixed pull keys", async () => {
   const harness = createRoamHarness({
     blocks: {
@@ -122,7 +150,7 @@ test("block reads accept legacy colon-prefixed pull keys", async () => {
 
   await plugin.onload();
   const command = harness.blockCommands.find(
-    ({ label }) => label === "Remove Current Page Tag"
+    ({ label }) => label === "Remove Block's Page Tag"
   );
   await command.callback({ blockUid: "legacy001" });
 
@@ -147,4 +175,40 @@ test("multi-select accepts nested selection UID arrays", async () => {
   await command.callback({ selection: { uids: ["selected1"] } });
 
   assert.deepEqual(harness.updates, [{ uid: "selected1", string: "Selected" }]);
+});
+
+test("a failed block update does not stop the remaining selection", async () => {
+  const harness = createRoamHarness({
+    blocks: {
+      fails0001: {
+        "block/string": "Fails #tag",
+        "block/page": { "node/title": "Page" },
+      },
+      works0001: {
+        "block/string": "Works #tag",
+        "block/page": { "node/title": "Page" },
+      },
+    },
+  });
+  harness.api.updateBlock = async ({ block }) => {
+    if (block.uid === "fails0001") throw new Error("write failed");
+    harness.updates.push(block);
+  };
+  const notifications = [];
+  const plugin = createRoamRemoveTagPlugin({
+    api: harness.api,
+    notify: (result) => notifications.push(result),
+  });
+
+  await plugin.onload();
+  const command = harness.multiSelectCommands.find(
+    ({ label }) => label === "Remove All Tags & Aliases"
+  );
+  const result = await command.callback({
+    blocks: [{ uid: "fails0001" }, { uid: "works0001" }],
+  });
+
+  assert.deepEqual(result, { failed: 1, selected: 2, updated: 1 });
+  assert.deepEqual(harness.updates, [{ uid: "works0001", string: "Works" }]);
+  assert.deepEqual(notifications, [result]);
 });

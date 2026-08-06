@@ -1,10 +1,17 @@
-const TOAST_ID = "roam-remove-tag-toast";
+const TOAST_CONTAINER_ID = "roam-remove-tag-toast-container";
 
 const getMessage = ({ failed, selected, updated }) => {
   if (!selected) return "No blocks selected";
   if (failed) return `Updated ${updated} block(s) · ${failed} failed`;
   if (!updated) return "No matching tags found";
   return `Removed tags from ${updated} block(s)`;
+};
+
+const getIntentClass = ({ failed, updated }) => {
+  if (failed && updated) return "bp3-intent-warning";
+  if (failed) return "bp3-intent-danger";
+  if (updated) return "bp3-intent-success";
+  return "";
 };
 
 export const createRoamNotifier = ({
@@ -17,7 +24,7 @@ export const createRoamNotifier = ({
   const dispose = () => {
     if (hideTimer) clearTimeoutRef(hideTimer);
     hideTimer = null;
-    documentRef?.getElementById?.(TOAST_ID)?.remove();
+    documentRef?.getElementById?.(TOAST_CONTAINER_ID)?.remove();
   };
 
   const notify = (result) => {
@@ -25,26 +32,23 @@ export const createRoamNotifier = ({
     if (!documentRef?.body) return;
 
     dispose();
+    const container = documentRef.createElement("div");
+    container.id = TOAST_CONTAINER_ID;
+    container.className =
+      "bp3-toast-container bp3-toast-container-bottom bp3-toast-container-right";
+    container.setAttribute("aria-live", "polite");
+
+    const intentClass = getIntentClass(result);
     const toast = documentRef.createElement("div");
-    toast.id = TOAST_ID;
+    toast.className = `bp3-toast${intentClass ? ` ${intentClass}` : ""}`;
     toast.setAttribute("role", "status");
-    toast.textContent = getMessage(result);
-    Object.assign(toast.style, {
-      background: "#394b59",
-      borderRadius: "3px",
-      bottom: "24px",
-      boxShadow: "0 2px 8px rgba(16, 22, 26, 0.24)",
-      color: "#f5f8fa",
-      fontFamily: "var(--roam-font-family, -apple-system, BlinkMacSystemFont, sans-serif)",
-      fontSize: "13px",
-      fontWeight: "500",
-      lineHeight: "18px",
-      padding: "8px 12px",
-      position: "fixed",
-      right: "24px",
-      zIndex: "10000",
-    });
-    documentRef.body.appendChild(toast);
+
+    const message = documentRef.createElement("span");
+    message.className = "bp3-toast-message";
+    message.textContent = getMessage(result);
+    toast.appendChild(message);
+    container.appendChild(toast);
+    documentRef.body.appendChild(container);
     hideTimer = setTimeoutRef(dispose, 2400);
   };
 

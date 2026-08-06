@@ -4,7 +4,7 @@ const BLOCK_PULL_PATTERN =
   "[:block/string {:block/page [:node/title]}]";
 
 const COMMANDS = [
-  { label: "Remove Current Page Tag", mode: "page" },
+  { label: "Remove Block's Page Tag", mode: "page" },
   { label: "Remove All Tags & Aliases", mode: "all" },
 ];
 
@@ -129,14 +129,19 @@ export const createRoamRemoveTagPlugin = ({ api, notify = () => {} }) => {
       const menus = [api.ui.blockContextMenu, api.ui.msContextMenu].filter(
         (menu) => menu?.addCommand
       );
-      for (const menu of menus) {
-        for (const { label, mode } of COMMANDS) {
-          const commandId = menu.addCommand({
-            label,
-            callback: (context) => runCommand(context, mode),
-          });
-          registrations.push({ commandId, label, menu });
+      try {
+        for (const menu of menus) {
+          for (const { label, mode } of COMMANDS) {
+            const commandId = menu.addCommand({
+              label,
+              callback: (context) => runCommand(context, mode),
+            });
+            registrations.push({ commandId, label, menu });
+          }
         }
+      } catch (error) {
+        unregisterCommands();
+        throw error;
       }
     },
     onunload: async () => unregisterCommands(),
