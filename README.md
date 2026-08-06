@@ -2,6 +2,12 @@
 
 Remove page tags from one or many Roam Research blocks without leaving the editor.
 
+## Demo
+
+[![Watch the Roam Remove Tag demo](./assets/roam-remove-tag-demo.jpg)](./assets/roam-remove-tag-demo.mp4)
+
+[Watch the full 60-second demo](./assets/roam-remove-tag-demo.mp4).
+
 ## Features
 
 - Adds **Remove Block's Page Tag** and **Remove All Tags & Aliases** to both the single-block and multi-select context menus.
