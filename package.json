@@ -1,0 +1,14 @@
+{
+  "name": "roam-remove-tag",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "esbuild src/roamjs-entry.js --bundle --format=iife --platform=browser --target=chrome100 --outfile=roamjs.js",
+    "check": "node --check extension.js && node --check src/tag-cleaner.js && node --check src/plugin.js && node --check src/roam-notifier.js && node --check src/roamjs-entry.js",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "esbuild": "^0.25.0"
+  }
+}
