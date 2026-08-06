@@ -5,7 +5,7 @@ Remove page tags from one or many Roam Research blocks without leaving the edito
 ## Features
 
 - Adds **Remove Current Page Tag** and **Remove All Tags & Aliases** to both the single-block and multi-select context menus.
-- Handles `#tag`, `#[[Page Title]]`, Unicode tags such as `#标签`, and `[*](((uid)))` star aliases.
+- Handles `#tag`, `#[[Page Title]]`, Unicode tags such as `#café`, and `[*](((uid)))` star aliases.
 - Preserves URL fragments, inline code, fenced code, unrelated tags, children, and existing whitespace.
 - Supports current and legacy Roam context-menu UID shapes.
 - Reports how many selected blocks were updated or failed.
