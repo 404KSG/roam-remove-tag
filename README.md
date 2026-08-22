@@ -2,7 +2,7 @@
 
 Remove page tags from one or many Roam Research blocks without leaving the editor.
 
-![Roam Remove Tag demo](./assets/roam-remove-tag-demo-v2.gif)
+![Roam Remove Tag demo](https://raw.githubusercontent.com/404KSG/roam-remove-tag/main/assets/roam-remove-tag-demo-v2.gif)
 
 ## Features
 
